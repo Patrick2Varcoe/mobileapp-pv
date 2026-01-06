@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,15 +35,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.applicationproject.NotificationHelper
+import com.example.applicationproject.PriceCheckWorker
 import com.google.mlkit.vision.common.InputImage
 
-/**
- * Represents a piece of text and its vertical position in the image.
- */
 data class OcrSegment(
     val text: String,
     val yCenter: Float,
@@ -49,7 +51,11 @@ data class OcrSegment(
 )
 
 @Composable
-fun MainMenuScreen(onScreenOneClick: () -> Unit, onWatchListClick: () -> Unit) {
+fun MainMenuScreen(
+    onScreenOneClick: () -> Unit,
+    onWatchListClick: () -> Unit,
+    onGraphClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -71,7 +77,7 @@ fun MainMenuScreen(onScreenOneClick: () -> Unit, onWatchListClick: () -> Unit) {
 
             MenuButton(text = "Scanner Screen", onClick = onScreenOneClick)
             MenuButton(text = "Watchlist", onClick = onWatchListClick)
-            MenuButton(text = "Screen Three")
+            MenuButton(text = "Price History", onClick = onGraphClick)
         }
     }
 }
@@ -94,6 +100,8 @@ fun MenuButton(text: String, onClick: () -> Unit = {}) {
 
 @Composable
 fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel = viewModel()) {
+    var searchQuery by remember { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -116,6 +124,62 @@ fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel 
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = {
+                    searchQuery = it
+                    viewModel.onSearchQueryChanged(it)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search product to add...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedContainerColor = Color.White.copy(alpha = 0.1f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.1f)
+                ),
+                singleLine = true
+            )
+
+            if (viewModel.searchResults.isNotEmpty()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .heightIn(max = 250.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2456)),
+                    elevation = CardDefaults.cardElevation(8.dp)
+                ) {
+                    LazyColumn {
+                        items(viewModel.searchResults) { product ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.addToWatchList(product.code)
+                                        searchQuery = ""
+                                    }
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(product.name, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(product.code, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(Icons.Default.Add, contentDescription = null, tint = Color.Cyan)
+                            }
+                            Divider(color = Color.White.copy(alpha = 0.1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
 
         if (viewModel.watchListItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -262,7 +326,6 @@ fun ScreenOne(
                     }
                 }
 
-                // Live OCR Preview
                 if (viewModel.capturedImage == null && viewModel.ocrResult != null) {
                     Surface(
                         color = Color.Black.copy(alpha = 0.7f),
@@ -300,6 +363,8 @@ fun ScreenOne(
                         onClick = {
                             viewModel.submitReceipt(
                                 onSuccess = {
+                                    NotificationHelper.showNotification(context, "Receipt Saved", "Your receipt has been successfully uploaded.")
+                                    PriceCheckWorker.runOnce(context)
                                     Toast.makeText(context, "Saved to Database!", Toast.LENGTH_SHORT).show()
                                 },
                                 onError = { error ->
@@ -328,7 +393,6 @@ fun ScreenOne(
             }
         }
 
-        // Loading Overlay
         if (viewModel.isSubmitting) {
             Box(
                 modifier = Modifier
@@ -342,7 +406,6 @@ fun ScreenOne(
         }
     }
 
-    // Edit Dialog
     editingItemIndex?.let { index ->
         val item = viewModel.extractedItems[index]
         EditItemDialog(
@@ -357,11 +420,7 @@ fun ScreenOne(
 }
 
 @Composable
-fun EditItemDialog(
-    item: ReceiptItem,
-    onDismiss: () -> Unit,
-    onConfirm: (ReceiptItem) -> Unit
-) {
+fun EditItemDialog(item: ReceiptItem, onDismiss: () -> Unit, onConfirm: (ReceiptItem) -> Unit) {
     var name by remember { mutableStateOf(item.name) }
     var code by remember { mutableStateOf(item.code) }
     var price by remember { mutableStateOf(item.price) }
@@ -414,18 +473,11 @@ fun ReceiptItemRow(item: ReceiptItem, onClick: () -> Unit, onWatchListToggle: ()
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                Text(
-                    text = "Add to watchlist",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.LightGray
-                )
+                Text(text = "Add to watchlist", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                 Checkbox(
                     checked = item.isOnWatchList,
                     onCheckedChange = { onWatchListToggle() },
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFF1E88E5),
-                        uncheckedColor = Color.Gray
-                    )
+                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF1E88E5), uncheckedColor = Color.Gray)
                 )
             }
         }
@@ -433,11 +485,7 @@ fun ReceiptItemRow(item: ReceiptItem, onClick: () -> Unit, onWatchListToggle: ()
 }
 
 @OptIn(ExperimentalGetImage::class)
-private fun processImageProxy(
-    recognizer: com.google.mlkit.vision.text.TextRecognizer,
-    imageProxy: ImageProxy,
-    onResult: (List<OcrSegment>) -> Unit
-) {
+private fun processImageProxy(recognizer: com.google.mlkit.vision.text.TextRecognizer, imageProxy: ImageProxy, onResult: (List<OcrSegment>) -> Unit) {
     val mediaImage = imageProxy.image
     if (mediaImage != null) {
         val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
@@ -448,24 +496,13 @@ private fun processImageProxy(
                     for (line in block.lines) {
                         val rect = line.boundingBox
                         if (rect != null) {
-                            segments.add(
-                                OcrSegment(
-                                    text = line.text.replace(",", "."),
-                                    yCenter = rect.centerY().toFloat(),
-                                    xLeft = rect.left
-                                )
-                            )
+                            segments.add(OcrSegment(text = line.text.replace(",", "."), yCenter = rect.centerY().toFloat(), xLeft = rect.left))
                         }
                     }
                 }
-                
-                if (segments.isNotEmpty()) {
-                    onResult(segments)
-                }
+                if (segments.isNotEmpty()) onResult(segments)
             }
-            .addOnCompleteListener {
-                imageProxy.close()
-            }
+            .addOnCompleteListener { imageProxy.close() }
     } else {
         imageProxy.close()
     }
@@ -487,11 +524,7 @@ private fun takePicture(context: Context, imageCapture: ImageCapture, onImageCap
 
 @SuppressLint("UnsafeOptInUsageError")
 @Composable
-fun CameraPreview(
-    imageCapture: ImageCapture,
-    imageAnalysis: ImageAnalysis,
-    modifier: Modifier = Modifier
-) {
+fun CameraPreview(imageCapture: ImageCapture, imageAnalysis: ImageAnalysis, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
@@ -501,13 +534,7 @@ fun CameraPreview(
             val cameraProvider = cameraProviderFuture.get()
             val preview = CameraPreviewUseCase.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
             cameraProvider.unbindAll()
-            cameraProvider.bindToLifecycle(
-                lifecycleOwner, 
-                CameraSelector.DEFAULT_BACK_CAMERA, 
-                preview, 
-                imageCapture, 
-                imageAnalysis
-            )
+            cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, imageAnalysis)
         }, ContextCompat.getMainExecutor(ctx))
         previewView
     })

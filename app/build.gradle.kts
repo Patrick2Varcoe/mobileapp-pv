@@ -65,6 +65,9 @@ dependencies {
     // DataStore for local persistence
     implementation(libs.androidx.datastore.preferences)
 
+    // WorkManager for background tasks
+    implementation(libs.androidx.work.runtime.ktx)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
