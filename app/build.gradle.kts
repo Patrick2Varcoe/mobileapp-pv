@@ -6,9 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.applicationproject"
-    compileSdk {
-        version = release(36)
-    }
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.example.applicationproject"
@@ -61,8 +59,11 @@ dependencies {
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)
 
-    // Tesseract OCR
-    implementation(libs.tess.two)
+    // OCR Libraries
+    implementation(libs.google.mlkit.text.recognition)
+
+    // DataStore for local persistence
+    implementation(libs.androidx.datastore.preferences)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

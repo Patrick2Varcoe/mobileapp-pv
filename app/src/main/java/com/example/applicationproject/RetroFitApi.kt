@@ -1,21 +1,37 @@
 package com.example.applicationproject
 
-import okhttp3.MultipartBody
-import retrofit2.Call
-import retrofit2.http.Multipart
+import com.example.applicationproject.ui.ReceiptItem
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.POST
-import retrofit2.http.Part
+import retrofit2.http.Path
+
+data class ReceiptSubmission(
+    val timestamp: Long = System.currentTimeMillis(),
+    val items: List<ReceiptItem>
+)
+
+data class ServerResponse(
+    val success: Boolean,
+    val message: String
+)
+
+data class ProductLookupResponse(
+    val name: String,
+    val name_confidence: Double,
+    val price: Double,
+    val price_confidence: Double
+)
 
 interface EasyOcrApi {
-    @Multipart
-    @POST("ocr")
-    fun uploadImage(
-        @Part image: MultipartBody.Part
-    ): Call<OcrResponse>
-}
+    @POST("submit-receipt")
+    suspend fun submitReceipt(
+        @Body submission: ReceiptSubmission
+    ): Response<ServerResponse>
 
-data class OcrResponse(
-    val status: String,
-    val text: String?,
-    val error: String?
-)
+    @GET("lookup-product/{code}")
+    suspend fun lookupProduct(
+        @Path("code") code: String
+    ): Response<ProductLookupResponse>
+}
