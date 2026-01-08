@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.Rect
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.OptIn
@@ -11,57 +12,185 @@ import androidx.camera.core.*
 import androidx.camera.core.Preview as CameraPreviewUseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.app.NotificationManagerCompat
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.applicationproject.NotificationHelper
 import com.example.applicationproject.PriceCheckWorker
+import com.example.applicationproject.SettingsViewModel
 import com.google.mlkit.vision.common.InputImage
 
 data class OcrSegment(
     val text: String,
+    val boundingBox: Rect?,
     val yCenter: Float,
-    val xLeft: Int
+    val xLeft: Int,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0
 )
 
 @Composable
 fun MainMenuScreen(
     onScreenOneClick: () -> Unit,
     onWatchListClick: () -> Unit,
-    onGraphClick: () -> Unit
+    onGraphClick: () -> Unit,
+    onArchiveClick: () -> Unit,
+    settingsViewModel: SettingsViewModel = viewModel()
 ) {
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showConfirmClearDialog by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF130e36))
             .padding(horizontal = 24.dp)
     ) {
+        // Settings Button in top right
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp),
+            contentAlignment = Alignment.TopEnd
+        ) {
+            IconButton(onClick = { showSettingsDialog = true }) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Settings",
+                    tint = Color.White
+                )
+            }
+        }
+
+        if (showSettingsDialog) {
+            val notificationsEnabled by settingsViewModel.notificationsEnabled.collectAsState()
+            val darkModeEnabled by settingsViewModel.darkModeEnabled.collectAsState()
+            val autoCaptureEnabled by settingsViewModel.autoCaptureEnabled.collectAsState()
+
+            Dialog(onDismissRequest = { showSettingsDialog = false }) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .fillMaxHeight(0.8f),
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFF2A2456)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "App Settings",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        
+                        Spacer(modifier = Modifier.height(32.dp))
+                        
+                        SettingsToggle(
+                            label = "Notifications",
+                            checked = notificationsEnabled,
+                            onCheckedChange = { settingsViewModel.toggleNotifications(it) }
+                        )
+                        SettingsToggle(
+                            label = "Dark Mode",
+                            checked = darkModeEnabled,
+                            onCheckedChange = { settingsViewModel.toggleDarkMode(it) }
+                        )
+                        SettingsToggle(
+                            label = "Auto-Capture",
+                            checked = autoCaptureEnabled,
+                            onCheckedChange = { settingsViewModel.toggleAutoCapture(it) }
+                        )
+                        
+                        Spacer(modifier = Modifier.height(24.dp))
+                        
+                        Button(
+                            onClick = { showConfirmClearDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
+                        ) {
+                            Text("Clear User Data", color = Color.White)
+                        }
+                        
+                        Spacer(modifier = Modifier.weight(1f))
+                        
+                        Button(
+                            onClick = { showSettingsDialog = false },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5))
+                        ) {
+                            Text("Close", color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showConfirmClearDialog) {
+            AlertDialog(
+                onDismissRequest = { showConfirmClearDialog = false },
+                title = { Text("Confirm Clear Data") },
+                text = { Text("Are you sure you want to clear all your watchlist data? This action cannot be undone.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            settingsViewModel.clearUserData()
+                            showConfirmClearDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
+                    ) {
+                        Text("Clear")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showConfirmClearDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -78,7 +207,29 @@ fun MainMenuScreen(
             MenuButton(text = "Scanner Screen", onClick = onScreenOneClick)
             MenuButton(text = "Watchlist", onClick = onWatchListClick)
             MenuButton(text = "Price History", onClick = onGraphClick)
+            MenuButton(text = "Receipt Archive", onClick = onArchiveClick)
         }
+    }
+}
+
+@Composable
+fun SettingsToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF1E88E5)
+            )
+        )
     }
 }
 
@@ -172,7 +323,7 @@ fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel 
                                 }
                                 Icon(Icons.Default.Add, contentDescription = null, tint = Color.Cyan)
                             }
-                            Divider(color = Color.White.copy(alpha = 0.1f))
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
                         }
                     }
                 }
@@ -237,6 +388,15 @@ fun ScreenOne(
 
     var editingItemIndex by remember { mutableStateOf<Int?>(null) }
 
+    // Automatic capture effect
+    LaunchedEffect(viewModel.shouldCaptureNextFrame) {
+        if (viewModel.shouldCaptureNextFrame) {
+            takePicture(context, imageCapture) { bitmap ->
+                viewModel.onImageCaptured(bitmap)
+            }
+        }
+    }
+
     LaunchedEffect(viewModel.capturedImage) {
         if (viewModel.capturedImage == null) {
             imageAnalysis.setAnalyzer(viewModel.analysisExecutor) { imageProxy ->
@@ -285,8 +445,42 @@ fun ScreenOne(
                         imageAnalysis = imageAnalysis,
                         modifier = Modifier.fillMaxSize()
                     )
+                    
+                    // Live OCR Overlays
+                    OcrOverlay(segments = viewModel.currentSegments)
+                    
+                    // Visual Feedback for Auto-Capture
+                    val progress by animateFloatAsState(targetValue = viewModel.captureProgress)
+                    
+                    if (progress > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(100.dp)
+                                .clip(CircleShape)
+                                .border(4.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                        ) {
+                            CircularProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxSize(),
+                                color = if (progress >= 1f) Color.Green else Color.Cyan,
+                                strokeWidth = 6.dp
+                            )
+                            if (progress >= 0.9f) {
+                                Text(
+                                    text = if (progress >= 1f) "Capturing!" else "Hold Still",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+                            }
+                        }
+                    }
                 } else {
                     Column(modifier = Modifier.fillMaxSize().background(Color(0xFF130e36))) {
+                        
+                        ProviderSelector(viewModel = viewModel)
+                        
                         Box(modifier = Modifier.fillMaxWidth().height(150.dp)) {
                             viewModel.capturedImage?.let { bitmap ->
                                 Image(
@@ -374,9 +568,15 @@ fun ScreenOne(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
-                        enabled = !viewModel.isSubmitting
+                        enabled = !viewModel.isSubmitting && !viewModel.isResolvingProvider && viewModel.detectedProvider != "Unknown"
                     ) {
-                        Text(if (viewModel.isSubmitting) "Submitting..." else "Confirm & Submit")
+                        val buttonText = when {
+                            viewModel.isSubmitting -> "Submitting..."
+                            viewModel.isResolvingProvider -> "Checking..."
+                            viewModel.detectedProvider == "Unknown" -> "Select a Provider"
+                            else -> "Confirm & Submit"
+                        }
+                        Text(buttonText)
                     }
                     
                     Spacer(modifier = Modifier.height(8.dp))
@@ -384,7 +584,7 @@ fun ScreenOne(
                     Button(
                         onClick = { viewModel.resumeScanning() },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray, contentColor = Color.White),
                         enabled = !viewModel.isSubmitting
                     ) {
                         Text("Scan New Receipt")
@@ -393,7 +593,7 @@ fun ScreenOne(
             }
         }
 
-        if (viewModel.isSubmitting) {
+        if (viewModel.isSubmitting || viewModel.isResolvingProvider) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -420,6 +620,68 @@ fun ScreenOne(
 }
 
 @Composable
+fun ProviderSelector(viewModel: ScannerViewModel) {
+    var expanded by remember { mutableStateOf(false) }
+    val providers = ReceiptExtractor.ALL_PROVIDERS
+
+    Box(modifier = Modifier.padding(vertical = 8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !viewModel.isResolvingProvider }
+                .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (viewModel.isResolvingProvider) "Looking up provider..." else "Provider: ${viewModel.detectedProvider}",
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+            Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Provider", tint = Color.White)
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Color(0xFF2A2456))
+        ) {
+            providers.forEach { provider ->
+                DropdownMenuItem(
+                    text = { Text(provider, color = Color.White) },
+                    onClick = {
+                        viewModel.selectProvider(provider)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun OcrOverlay(segments: List<OcrSegment>) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        segments.forEach { segment ->
+            segment.boundingBox?.let { rect ->
+                if (segment.imageWidth > 0 && segment.imageHeight > 0) {
+                    val scaleX = size.width / segment.imageWidth
+                    val scaleY = size.height / segment.imageHeight
+                    
+                    drawRect(
+                        color = Color.Green.copy(alpha = 0.5f),
+                        topLeft = Offset(rect.left * scaleX, rect.top * scaleY),
+                        size = Size((rect.right - rect.left) * scaleX, (rect.bottom - rect.top) * scaleY),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun EditItemDialog(item: ReceiptItem, onDismiss: () -> Unit, onConfirm: (ReceiptItem) -> Unit) {
     var name by remember { mutableStateOf(item.name) }
     var code by remember { mutableStateOf(item.code) }
@@ -436,7 +698,9 @@ fun EditItemDialog(item: ReceiptItem, onDismiss: () -> Unit, onConfirm: (Receipt
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(ReceiptItem(code, name, price, item.isOnWatchList)) }) {
+            Button(onClick = { 
+                onConfirm(item.copy(code = code, name = name, price = price)) 
+            }) {
                 Text("Save")
             }
         },
@@ -461,12 +725,19 @@ fun ReceiptItemRow(item: ReceiptItem, onClick: () -> Unit, onWatchListToggle: ()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = item.name, style = MaterialTheme.typography.bodyLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                    if (item.quantity > 1) {
+                        Text(
+                            text = "${item.quantity} x £${item.unitPrice}",
+                            color = Color.Cyan,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                     Text(text = "Code: ${item.code}", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                 }
                 Text(text = "£${item.price}", style = MaterialTheme.typography.titleMedium, color = Color.Green)
             }
             
-            Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color.White.copy(alpha = 0.1f))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color.White.copy(alpha = 0.1f))
             
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -488,7 +759,12 @@ fun ReceiptItemRow(item: ReceiptItem, onClick: () -> Unit, onWatchListToggle: ()
 private fun processImageProxy(recognizer: com.google.mlkit.vision.text.TextRecognizer, imageProxy: ImageProxy, onResult: (List<OcrSegment>) -> Unit) {
     val mediaImage = imageProxy.image
     if (mediaImage != null) {
-        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        val rotation = imageProxy.imageInfo.rotationDegrees
+        val image = InputImage.fromMediaImage(mediaImage, rotation)
+        
+        val width = if (rotation == 90 || rotation == 270) mediaImage.height else mediaImage.width
+        val height = if (rotation == 90 || rotation == 270) mediaImage.width else mediaImage.height
+
         recognizer.process(image)
             .addOnSuccessListener { visionText ->
                 val segments = mutableListOf<OcrSegment>()
@@ -496,11 +772,20 @@ private fun processImageProxy(recognizer: com.google.mlkit.vision.text.TextRecog
                     for (line in block.lines) {
                         val rect = line.boundingBox
                         if (rect != null) {
-                            segments.add(OcrSegment(text = line.text.replace(",", "."), yCenter = rect.centerY().toFloat(), xLeft = rect.left))
+                            segments.add(
+                                OcrSegment(
+                                    text = line.text.replace(",", "."),
+                                    boundingBox = rect,
+                                    yCenter = rect.centerY().toFloat(),
+                                    xLeft = rect.left,
+                                    imageWidth = width,
+                                    imageHeight = height
+                                )
+                            )
                         }
                     }
                 }
-                if (segments.isNotEmpty()) onResult(segments)
+                onResult(segments) 
             }
             .addOnCompleteListener { imageProxy.close() }
     } else {

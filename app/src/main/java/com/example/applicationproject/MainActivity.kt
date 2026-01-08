@@ -10,11 +10,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.applicationproject.ui.ArchiveScreen
 import com.example.applicationproject.ui.GraphScreen
 import com.example.applicationproject.ui.MainMenuScreen
 import com.example.applicationproject.ui.ScreenOne
@@ -43,7 +47,10 @@ class MainActivity : ComponentActivity() {
         PriceCheckWorker.schedule(this)
 
         setContent {
-            ApplicationProjectTheme {
+            val settingsViewModel: SettingsViewModel = viewModel()
+            val darkModeEnabled by settingsViewModel.darkModeEnabled.collectAsState()
+
+            ApplicationProjectTheme(darkTheme = darkModeEnabled) {
                 val navController = rememberNavController()
 
                 Surface(
@@ -64,6 +71,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onGraphClick = {
                                     navController.navigate("graph")
+                                },
+                                onArchiveClick = {
+                                    navController.navigate("archive")
                                 }
                             )
                         }
@@ -78,6 +88,10 @@ class MainActivity : ComponentActivity() {
 
                         composable("graph") {
                             GraphScreen(navController = navController)
+                        }
+
+                        composable("archive") {
+                            ArchiveScreen(navController = navController)
                         }
                     }
                 }

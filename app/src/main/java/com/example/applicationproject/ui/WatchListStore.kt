@@ -58,4 +58,10 @@ class WatchListStore(private val context: Context) {
         }
         return price
     }
+
+    suspend fun clearWatchList() {
+        context.dataStore.edit { preferences ->
+            preferences.clear()
+        }
+    }
 }

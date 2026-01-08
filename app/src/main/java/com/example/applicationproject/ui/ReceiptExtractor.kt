@@ -6,14 +6,37 @@ data class ReceiptItem(
     val code: String = "",
     val name: String = "",
     val price: String = "",
+    val quantity: Int = 1,
+    val unitPrice: String = "",
     val isOnWatchList: Boolean = false
 )
 
 object ReceiptExtractor {
-    /**
-     * Attempts to extract items from receipt text.
-     * Handles standard format and multi-item multipliers (e.g., "2 x").
-     */
+    private val PROVIDER_KEYWORDS = mapOf(
+        "Tesco" to "Tesco",
+        "Sainsbury" to "Sainsbury's",
+        "Asda" to "Asda",
+        "Morrisons" to "Morrisons",
+        "Waitrose" to "Waitrose",
+        "Aldi" to "Aldi",
+        "Lidl" to "Lidl",
+        "Marks & Spencer" to "M&S",
+        "M&S" to "M&S"
+    )
+
+    // Public list for UI
+    val ALL_PROVIDERS: List<String> = PROVIDER_KEYWORDS.values.distinct().sorted() + "Unknown"
+
+    fun detectProvider(text: String?): String {
+        if (text.isNullOrBlank()) return "Unknown"
+        for ((keyword, provider) in PROVIDER_KEYWORDS) {
+            if (text.contains(keyword, ignoreCase = true)) {
+                return provider
+            }
+        }
+        return "Unknown"
+    }
+
     fun extractItems(text: String?): List<ReceiptItem> {
         if (text.isNullOrBlank()) return emptyList()
 
@@ -22,7 +45,7 @@ object ReceiptExtractor {
 
         val codeRegex = Regex("""\b\d{5,13}\b""")
         val priceRegex = Regex("""\d+\.\d{2}""")
-        val multiplierRegex = Regex("""\b(\d+)\s*[xX]\b""") // Matches "2 x" or "2x"
+        val multiplierRegex = Regex("""\b(\d+)\s*[xX]\b""")
 
         var i = 0
         while (i < lines.size) {
@@ -33,16 +56,18 @@ object ReceiptExtractor {
             if (codeMatch != null && priceMatch != null) {
                 val code = codeMatch.value
                 val rawPriceStr = priceMatch.value
-                var finalPrice = rawPriceStr.toDoubleOrNull() ?: 0.0
+                val totalLinePrice = rawPriceStr.toDoubleOrNull() ?: 0.0
                 
-                // Look back to the previous line for a multiplier
+                var quantity = 1
+                var unitPriceValue = totalLinePrice
+                
                 if (i > 0) {
                     val prevLine = lines[i - 1]
                     val multMatch = multiplierRegex.find(prevLine)
                     if (multMatch != null) {
-                        val multiplier = multMatch.groupValues[1].toDoubleOrNull() ?: 1.0
-                        if (multiplier > 1.0) {
-                            finalPrice /= multiplier
+                        quantity = multMatch.groupValues[1].toIntOrNull() ?: 1
+                        if (quantity > 1) {
+                            unitPriceValue = totalLinePrice / quantity
                         }
                     }
                 }
@@ -59,7 +84,9 @@ object ReceiptExtractor {
                     ReceiptItem(
                         code = code,
                         name = name,
-                        price = String.format(Locale.UK, "%.2f", finalPrice),
+                        price = String.format(Locale.UK, "%.2f", totalLinePrice),
+                        quantity = quantity,
+                        unitPrice = String.format(Locale.UK, "%.2f", unitPriceValue),
                         isOnWatchList = false
                     )
                 )

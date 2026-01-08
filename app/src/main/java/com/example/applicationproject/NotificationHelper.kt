@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 object NotificationHelper {
     private const val CHANNEL_ID = "receipt_notifications"
@@ -25,6 +27,14 @@ object NotificationHelper {
     }
 
     fun showNotification(context: Context, title: String, message: String) {
+        val settingsStore = SettingsStore(context)
+        
+        // We use runBlocking here because this is often called from background workers 
+        // or non-composable contexts where we need an immediate answer from the DataStore.
+        val enabled = runBlocking { settingsStore.notificationsEnabledFlow.first() }
+        
+        if (!enabled) return
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
@@ -33,7 +43,6 @@ object NotificationHelper {
             .setAutoCancel(true)
 
         with(NotificationManagerCompat.from(context)) {
-            // notificationId is a unique int for each notification that you must define
             notify(System.currentTimeMillis().toInt(), builder.build())
         }
     }
