@@ -28,7 +28,8 @@ data class ProductLookupResponse(
 
 data class ProductSearchItem(
     val code: String,
-    val name: String
+    val name: String,
+    val provider: String? = null
 )
 
 data class PriceHistoryPoint(

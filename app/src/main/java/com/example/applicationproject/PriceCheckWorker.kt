@@ -2,7 +2,6 @@ package com.example.applicationproject
 
 import android.content.Context
 import androidx.work.*
-import com.example.applicationproject.ui.WatchListStore
 import kotlinx.coroutines.flow.first
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -20,25 +19,31 @@ class PriceCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
     private val api = retrofit.create(EasyOcrApi::class.java)
 
     override suspend fun doWork(): Result {
-        val codes = watchListStore.watchListFlow.first()
-        if (codes.isEmpty()) return Result.success()
+        val watchListEntries = watchListStore.watchListFlow.first()
+        if (watchListEntries.isEmpty()) return Result.success()
 
-        for (code in codes) {
+        for (entry in watchListEntries) {
             try {
-                val response = api.lookupProduct(code)
+                val parts = entry.split("|")
+                val code = parts[0]
+                val provider = if (parts.size > 1) parts[1] else "Unknown"
+
+                val lookupProvider = if (provider == "Unknown") null else provider
+                val response = api.lookupProduct(code, lookupProvider)
+                
                 if (response.isSuccessful && response.body() != null) {
                     val body = response.body()!!
                     val currentPrice = String.format(Locale.UK, "%.2f", body.price)
-                    val lastPrice = watchListStore.getLastKnownPrice(code)
+                    val lastPrice = watchListStore.getLastKnownPrice(code, provider)
 
                     if (lastPrice != null && lastPrice != currentPrice) {
                         NotificationHelper.showNotification(
                             applicationContext,
-                            "Background Update: Price Change!",
-                            "${body.name} is now £$currentPrice (was £$lastPrice)"
+                            "Price Change Alert!",
+                            "${body.name} at $provider is now £$currentPrice (was £$lastPrice)"
                         )
                     }
-                    watchListStore.updateLastKnownPrice(code, currentPrice)
+                    watchListStore.updateLastKnownPrice(code, provider, currentPrice)
                 }
             } catch (e: Exception) {
                 // Skip if network fails

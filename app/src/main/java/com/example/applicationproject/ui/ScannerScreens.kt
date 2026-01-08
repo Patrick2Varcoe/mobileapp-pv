@@ -56,15 +56,7 @@ import com.example.applicationproject.NotificationHelper
 import com.example.applicationproject.PriceCheckWorker
 import com.example.applicationproject.SettingsViewModel
 import com.google.mlkit.vision.common.InputImage
-
-data class OcrSegment(
-    val text: String,
-    val boundingBox: Rect?,
-    val yCenter: Float,
-    val xLeft: Int,
-    val imageWidth: Int = 0,
-    val imageHeight: Int = 0
-)
+import java.util.Locale
 
 @Composable
 fun MainMenuScreen(
@@ -252,6 +244,8 @@ fun MenuButton(text: String, onClick: () -> Unit = {}) {
 @Composable
 fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel = viewModel()) {
     var searchQuery by remember { mutableStateOf("") }
+    val providers by viewModel.providers.collectAsState()
+    val selectedProvider by viewModel.selectedProvider.collectAsState()
 
     Column(
         modifier = Modifier
@@ -275,6 +269,12 @@ fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel 
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        ProviderFilter(
+            providers = providers,
+            selectedProvider = selectedProvider ?: "All",
+            onProviderSelected = { provider: String -> viewModel.setProviderFilter(provider) }
+        )
 
         Column(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
@@ -310,7 +310,7 @@ fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel 
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        viewModel.addToWatchList(product.code)
+                                        viewModel.addToWatchList(product.code, product.provider)
                                         searchQuery = ""
                                     }
                                     .padding(16.dp),
@@ -319,6 +319,9 @@ fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel 
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(product.name, color = Color.White, fontWeight = FontWeight.Bold)
+                                    product.provider?.let {
+                                        Text(text = "Store: $it", color = Color.Cyan, style = MaterialTheme.typography.labelSmall)
+                                    }
                                     Text(product.code, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                 }
                                 Icon(Icons.Default.Add, contentDescription = null, tint = Color.Cyan)
@@ -342,7 +345,7 @@ fun WatchListScreen(navController: NavController, viewModel: WatchListViewModel 
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(viewModel.watchListItems) { item ->
-                    WatchListItemRow(item = item, onRemove = { viewModel.removeFromWatchList(item.code) })
+                    WatchListItemRow(item = item, onRemove = { viewModel.removeFromWatchList(item.code, item.provider) })
                 }
             }
         }
@@ -363,6 +366,7 @@ fun WatchListItemRow(item: ReceiptItem, onRemove: () -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = item.name, color = Color.White, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                Text(text = "Store: ${item.provider}", color = Color.Cyan, style = MaterialTheme.typography.labelSmall)
                 Text(text = "Code: ${item.code}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Text(text = "Price: £${item.price}", color = Color.Green, style = MaterialTheme.typography.bodyMedium)
             }
@@ -519,23 +523,6 @@ fun ScreenOne(
                         }
                     }
                 }
-
-                if (viewModel.capturedImage == null && viewModel.ocrResult != null) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.7f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .heightIn(max = 150.dp)
-                    ) {
-                        Text(
-                            text = viewModel.ocrResult ?: "",
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(8.dp).verticalScroll(rememberScrollState())
-                        )
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -659,6 +646,15 @@ fun ProviderSelector(viewModel: ScannerViewModel) {
         }
     }
 }
+
+data class OcrSegment(
+    val text: String,
+    val boundingBox: Rect?,
+    val yCenter: Float,
+    val xLeft: Int,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0
+)
 
 @Composable
 fun OcrOverlay(segments: List<OcrSegment>) {

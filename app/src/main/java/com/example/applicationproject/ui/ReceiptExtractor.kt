@@ -2,15 +2,6 @@ package com.example.applicationproject.ui
 
 import java.util.*
 
-data class ReceiptItem(
-    val code: String = "",
-    val name: String = "",
-    val price: String = "",
-    val quantity: Int = 1,
-    val unitPrice: String = "",
-    val isOnWatchList: Boolean = false
-)
-
 object ReceiptExtractor {
     private val PROVIDER_KEYWORDS = mapOf(
         "Tesco" to "Tesco",
@@ -20,8 +11,6 @@ object ReceiptExtractor {
         "Waitrose" to "Waitrose",
         "Aldi" to "Aldi",
         "Lidl" to "Lidl",
-        "Marks & Spencer" to "M&S",
-        "M&S" to "M&S"
     )
 
     // Public list for UI
