@@ -12,6 +12,7 @@ import com.example.applicationproject.WatchListStore
 import com.example.applicationproject.EasyOcrApi
 import com.example.applicationproject.PriceHistoryPoint
 import com.example.applicationproject.ProductSearchItem
+import com.example.applicationproject.ProviderLookupRequest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import retrofit2.Retrofit
@@ -47,7 +48,6 @@ class GraphViewModel(application: Application) : AndroidViewModel(application) {
     private val api = retrofit.create(EasyOcrApi::class.java)
 
     val providers = flow {
-        // Use centralized list from ReceiptExtractor
         val list = ReceiptExtractor.ALL_PROVIDERS.toMutableList()
         if (!list.contains("All")) list.add(0, "All")
         emit(list)
@@ -87,9 +87,9 @@ class GraphViewModel(application: Application) : AndroidViewModel(application) {
                     try {
                         val response = api.lookupProduct(code, provider)
                         if (response.isSuccessful && response.body() != null) {
-                            ProductSearchItem(code = code, name = response.body()!!.name)
+                            ProductSearchItem(code = code, name = response.body()!!.name, provider = provider)
                         } else {
-                            ProductSearchItem(code = code, name = "Product $code")
+                            ProductSearchItem(code = code, name = "Product $code", provider = provider)
                         }
                     } catch (e: Exception) {
                         null
@@ -98,7 +98,8 @@ class GraphViewModel(application: Application) : AndroidViewModel(application) {
             }.awaitAll().filterNotNull()
         }
         
-        watchListItems = items.distinctBy { it.code }.sortedBy { it.name }
+        // Use provider info to make watchlist selection more descriptive
+        watchListItems = items.sortedBy { it.name }
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -110,7 +111,21 @@ class GraphViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             delay(300)
             try {
-                searchResults = api.searchProducts(query)
+                val rawResults = api.searchProducts(query)
+                // Enrich search results with provider info
+                val enriched = coroutineScope {
+                    rawResults.map { product ->
+                        async {
+                            try {
+                                val guesses = api.lookupProvidersForCodes(ProviderLookupRequest(listOf(product.code)))
+                                product.copy(provider = if (guesses.isNotEmpty()) guesses.first().provider else "Unknown")
+                            } catch (e: Exception) {
+                                product
+                            }
+                        }
+                    }.awaitAll()
+                }
+                searchResults = enriched
             } catch (e: Exception) {
                 Log.e("GraphViewModel", "Search error", e)
             }
@@ -120,6 +135,10 @@ class GraphViewModel(application: Application) : AndroidViewModel(application) {
     fun onProductSelected(product: ProductSearchItem) {
         selectedProduct = product
         searchResults = emptyList()
+        // If the item has a specific provider, switch the filter to it
+        if (!product.provider.isNullOrBlank() && product.provider != "Unknown") {
+            _selectedProvider.value = product.provider
+        }
     }
 
     private suspend fun fetchPriceHistory(code: String, provider: String?) {
@@ -127,6 +146,7 @@ class GraphViewModel(application: Application) : AndroidViewModel(application) {
             val finalProvider = if (provider == "All") null else provider
             priceHistory = api.getPriceHistory(code, finalProvider)
         } catch (e: Exception) {
+            Log.e("GraphViewModel", "History fetch error", e)
             priceHistory = emptyList()
         }
     }

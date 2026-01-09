@@ -45,7 +45,6 @@ class WatchListViewModel(application: Application) : AndroidViewModel(applicatio
     private val api = retrofit.create(EasyOcrApi::class.java)
 
     val providers = flow {
-        // Use the centralized list from ReceiptExtractor and ensure "All" is at the top
         val list = ReceiptExtractor.ALL_PROVIDERS.toMutableList()
         if (!list.contains("All")) list.add(0, "All")
         emit(list)
@@ -56,7 +55,7 @@ class WatchListViewModel(application: Application) : AndroidViewModel(applicatio
             combine(watchListStore.watchListFlow, _selectedProvider) { items, provider ->
                 items to provider
             }
-            .debounce(100) // Prevent rapid-fire updates when switching filters
+            .debounce(100)
             .collectLatest { (items, filterProvider) ->
                 updateMutex.withLock {
                     fetchWatchlistDetails(items, filterProvider)
@@ -72,27 +71,27 @@ class WatchListViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         searchJob = viewModelScope.launch {
-            delay(300) // Debounce search
+            delay(300)
             try {
+                // Step 1: Get raw search results immediately
                 val rawResults = api.searchProducts(query)
+                searchResults = rawResults
                 
-                // Enrich results with provider information
-                val enrichedResults = coroutineScope {
-                    rawResults.map { product ->
-                        async {
-                            try {
-                                val guesses = api.lookupProvidersForCodes(ProviderLookupRequest(listOf(product.code)))
-                                if (guesses.isNotEmpty()) {
-                                    product.copy(provider = guesses.first().provider)
-                                } else {
-                                    product.copy(provider = "Unknown")
-                                }
-                            } catch (e: Exception) {
+                // Step 2: Enrich with store info in background without blocking
+                val enrichedResults = rawResults.map { product ->
+                    async {
+                        try {
+                            val guesses = api.lookupProvidersForCodes(ProviderLookupRequest(listOf(product.code)))
+                            if (guesses.isNotEmpty()) {
+                                product.copy(provider = guesses.first().provider)
+                            } else {
                                 product.copy(provider = "Unknown")
                             }
+                        } catch (e: Exception) {
+                            product.copy(provider = "Unknown")
                         }
-                    }.awaitAll()
-                }
+                    }
+                }.awaitAll()
                 
                 searchResults = enrichedResults
             } catch (e: Exception) {
@@ -107,7 +106,6 @@ class WatchListViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
-        // Strict Filtering
         val filteredEntries = if (filterProvider == null || filterProvider == "All") {
             watchListEntries
         } else {
@@ -134,15 +132,9 @@ class WatchListViewModel(application: Application) : AndroidViewModel(applicatio
                                 provider = itemProvider
                             )
                         } else {
-                            ReceiptItem(
-                                code = code,
-                                name = "Unknown Product",
-                                price = "0.00",
-                                provider = itemProvider
-                            )
+                            ReceiptItem(code = code, name = "Product $code", price = "0.00", provider = itemProvider)
                         }
                     } catch (e: Exception) {
-                        Log.e("WatchListViewModel", "Lookup error for $code", e)
                         null
                     }
                 }
@@ -155,17 +147,11 @@ class WatchListViewModel(application: Application) : AndroidViewModel(applicatio
     fun addToWatchList(code: String, provider: String?) {
         viewModelScope.launch {
             val currentFilter = _selectedProvider.value
-            
-            // Priority:
-            // 1. Specific store provided from search result
-            // 2. Currently selected store filter (if not "All")
-            // 3. Last resort lookup (already done in search enrichment, but safe fallback)
             val providerToSave = when {
                 !provider.isNullOrBlank() && provider != "Unknown" -> provider
                 currentFilter != null && currentFilter != "All" -> currentFilter
                 else -> "Unknown"
             }
-            
             watchListStore.saveToWatchList(code, providerToSave)
             searchResults = emptyList()
         }

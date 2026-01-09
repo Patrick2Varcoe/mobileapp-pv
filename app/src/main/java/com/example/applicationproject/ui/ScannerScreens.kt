@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,15 @@ import com.example.applicationproject.PriceCheckWorker
 import com.example.applicationproject.SettingsViewModel
 import com.google.mlkit.vision.common.InputImage
 import java.util.Locale
+
+data class OcrSegment(
+    val text: String,
+    val boundingBox: Rect?,
+    val yCenter: Float,
+    val xLeft: Int,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0
+)
 
 @Composable
 fun MainMenuScreen(
@@ -75,7 +86,6 @@ fun MainMenuScreen(
             .background(Color(0xFF130e36))
             .padding(horizontal = 24.dp)
     ) {
-        // Settings Button in top right
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -383,6 +393,8 @@ fun ScreenOne(
     viewModel: ScannerViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val isLandscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val imageCapture = remember { ImageCapture.Builder().build() }
     val imageAnalysis = remember {
         ImageAnalysis.Builder()
@@ -392,7 +404,6 @@ fun ScreenOne(
 
     var editingItemIndex by remember { mutableStateOf<Int?>(null) }
 
-    // Automatic capture effect
     LaunchedEffect(viewModel.shouldCaptureNextFrame) {
         if (viewModel.shouldCaptureNextFrame) {
             takePicture(context, imageCapture) { bitmap ->
@@ -413,179 +424,175 @@ fun ScreenOne(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF130e36))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { navController.popBackStack() }) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color(0xFF1E88E5)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (viewModel.capturedImage == null) "Live Scanner" else "Receipt Summary",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF130e36))
-                .padding(16.dp)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { navController.popBackStack() }) {
-                    Text("< Back", color = Color(0xFF1E88E5), fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (viewModel.capturedImage == null) "Live Scanner" else "Receipt Summary",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(Color.Black)
-            ) {
-                if (viewModel.capturedImage == null) {
-                    CameraPreview(
-                        imageCapture = imageCapture,
-                        imageAnalysis = imageAnalysis,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            if (isLandscape && viewModel.capturedImage == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.6f)
+                            .height(250.dp)
+                            .background(Color.Black, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        CameraPreview(imageCapture, imageAnalysis, Modifier.fillMaxSize())
+                        OcrOverlay(viewModel.currentSegments)
+                    }
                     
-                    // Live OCR Overlays
-                    OcrOverlay(segments = viewModel.currentSegments)
-                    
-                    // Visual Feedback for Auto-Capture
-                    val progress by animateFloatAsState(targetValue = viewModel.captureProgress)
-                    
-                    if (progress > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(100.dp)
-                                .clip(CircleShape)
-                                .border(4.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                        ) {
+                    Column(
+                        modifier = Modifier.weight(0.4f),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val progress by animateFloatAsState(targetValue = viewModel.captureProgress)
+                        if (progress > 0f) {
                             CircularProgressIndicator(
                                 progress = { progress },
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.size(60.dp),
+                                color = if (progress >= 1f) Color.Green else Color.Cyan,
+                                strokeWidth = 4.dp
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                        Button(
+                            onClick = { takePicture(context, imageCapture) { viewModel.onImageCaptured(it) } },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Extract")
+                        }
+                    }
+                }
+            } else {
+                if (viewModel.capturedImage == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(450.dp)
+                            .background(Color.Black, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        CameraPreview(imageCapture, imageAnalysis, Modifier.fillMaxSize())
+                        OcrOverlay(viewModel.currentSegments)
+                        val progress by animateFloatAsState(targetValue = viewModel.captureProgress)
+                        if (progress > 0f) {
+                            CircularProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.align(Alignment.Center).size(80.dp),
                                 color = if (progress >= 1f) Color.Green else Color.Cyan,
                                 strokeWidth = 6.dp
                             )
-                            if (progress >= 0.9f) {
-                                Text(
-                                    text = if (progress >= 1f) "Capturing!" else "Hold Still",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.align(Alignment.Center)
-                                )
-                            }
                         }
                     }
                 } else {
-                    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF130e36))) {
-                        
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         ProviderSelector(viewModel = viewModel)
-                        
-                        Box(modifier = Modifier.fillMaxWidth().height(150.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
                             viewModel.capturedImage?.let { bitmap ->
                                 Image(
                                     bitmap = bitmap.asImageBitmap(),
                                     contentDescription = "Captured Image",
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
                                     contentScale = ContentScale.Fit
                                 )
                             }
                         }
-                        
                         Text(
-                            text = "Extracted Items (Tap to edit)",
+                            text = "Extracted Items",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.Cyan,
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(vertical = 16.dp)
                         )
-
-                        if (viewModel.extractedItems.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("No items recognized", color = Color.Gray)
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                itemsIndexed(viewModel.extractedItems) { index, item ->
-                                    ReceiptItemRow(
-                                        item = item,
-                                        onClick = { if (!viewModel.isSubmitting) editingItemIndex = index },
-                                        onWatchListToggle = { viewModel.toggleWatchList(index) }
-                                    )
-                                }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            viewModel.extractedItems.forEachIndexed { index, item ->
+                                ReceiptItemRow(
+                                    item = item,
+                                    onClick = { if (!viewModel.isSubmitting) editingItemIndex = index },
+                                    onWatchListToggle = { viewModel.toggleWatchList(index) }
+                                )
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-            if (viewModel.capturedImage == null) {
-                Button(
-                    onClick = {
-                        takePicture(context, imageCapture) { bitmap ->
-                            viewModel.onImageCaptured(bitmap)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Freeze & Extract")
-                }
-            } else {
-                Column {
+                if (viewModel.capturedImage == null) {
                     Button(
-                        onClick = {
-                            viewModel.submitReceipt(
-                                onSuccess = {
-                                    NotificationHelper.showNotification(context, "Receipt Saved", "Your receipt has been successfully uploaded.")
-                                    PriceCheckWorker.runOnce(context)
-                                    Toast.makeText(context, "Saved to Database!", Toast.LENGTH_SHORT).show()
-                                },
-                                onError = { error ->
-                                    Toast.makeText(context, error, Toast.LENGTH_LONG).show()
-                                }
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
-                        enabled = !viewModel.isSubmitting && !viewModel.isResolvingProvider && viewModel.detectedProvider != "Unknown"
+                        onClick = { takePicture(context, imageCapture) { viewModel.onImageCaptured(it) } },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        val buttonText = when {
-                            viewModel.isSubmitting -> "Submitting..."
-                            viewModel.isResolvingProvider -> "Checking..."
-                            viewModel.detectedProvider == "Unknown" -> "Select a Provider"
-                            else -> "Confirm & Submit"
-                        }
-                        Text(buttonText)
+                        Text("Freeze & Extract")
                     }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Button(
-                        onClick = { viewModel.resumeScanning() },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Gray, contentColor = Color.White),
-                        enabled = !viewModel.isSubmitting
-                    ) {
-                        Text("Scan New Receipt")
+                } else {
+                    Column {
+                        Button(
+                            onClick = {
+                                viewModel.submitReceipt(
+                                    onSuccess = {
+                                        NotificationHelper.showNotification(context, "Saved", "Receipt uploaded.")
+                                        PriceCheckWorker.runOnce(context)
+                                        Toast.makeText(context, "Saved!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
+                            enabled = !viewModel.isSubmitting && !viewModel.isResolvingProvider && viewModel.detectedProvider != "Unknown"
+                        ) {
+                            Text(if (viewModel.isSubmitting) "Submitting..." else "Confirm & Submit")
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { viewModel.resumeScanning() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
+                            enabled = !viewModel.isSubmitting
+                        ) {
+                            Text("Scan New Receipt")
+                        }
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(32.dp))
         }
 
         if (viewModel.isSubmitting || viewModel.isResolvingProvider) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(enabled = false) {},
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = Color.White)
@@ -647,15 +654,6 @@ fun ProviderSelector(viewModel: ScannerViewModel) {
     }
 }
 
-data class OcrSegment(
-    val text: String,
-    val boundingBox: Rect?,
-    val yCenter: Float,
-    val xLeft: Int,
-    val imageWidth: Int = 0,
-    val imageHeight: Int = 0
-)
-
 @Composable
 fun OcrOverlay(segments: List<OcrSegment>) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -664,7 +662,6 @@ fun OcrOverlay(segments: List<OcrSegment>) {
                 if (segment.imageWidth > 0 && segment.imageHeight > 0) {
                     val scaleX = size.width / segment.imageWidth
                     val scaleY = size.height / segment.imageHeight
-                    
                     drawRect(
                         color = Color.Green.copy(alpha = 0.5f),
                         topLeft = Offset(rect.left * scaleX, rect.top * scaleY),
@@ -694,16 +691,12 @@ fun EditItemDialog(item: ReceiptItem, onDismiss: () -> Unit, onConfirm: (Receipt
             }
         },
         confirmButton = {
-            Button(onClick = { 
-                onConfirm(item.copy(code = code, name = name, price = price)) 
-            }) {
+            Button(onClick = { onConfirm(item.copy(code = code, name = name, price = price)) }) {
                 Text("Save")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }
@@ -722,19 +715,13 @@ fun ReceiptItemRow(item: ReceiptItem, onClick: () -> Unit, onWatchListToggle: ()
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = item.name, style = MaterialTheme.typography.bodyLarge, color = Color.White, fontWeight = FontWeight.Bold)
                     if (item.quantity > 1) {
-                        Text(
-                            text = "${item.quantity} x £${item.unitPrice}",
-                            color = Color.Cyan,
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        Text(text = "${item.quantity} x £${item.unitPrice}", color = Color.Cyan, style = MaterialTheme.typography.labelSmall)
                     }
                     Text(text = "Code: ${item.code}", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                 }
                 Text(text = "£${item.price}", style = MaterialTheme.typography.titleMedium, color = Color.Green)
             }
-            
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color.White.copy(alpha = 0.1f))
-            
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -757,10 +744,8 @@ private fun processImageProxy(recognizer: com.google.mlkit.vision.text.TextRecog
     if (mediaImage != null) {
         val rotation = imageProxy.imageInfo.rotationDegrees
         val image = InputImage.fromMediaImage(mediaImage, rotation)
-        
         val width = if (rotation == 90 || rotation == 270) mediaImage.height else mediaImage.width
         val height = if (rotation == 90 || rotation == 270) mediaImage.width else mediaImage.height
-
         recognizer.process(image)
             .addOnSuccessListener { visionText ->
                 val segments = mutableListOf<OcrSegment>()
